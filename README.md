@@ -1,8 +1,10 @@
 # El meu pla
 
-App web instal·lable a l’iPhone. El codi no conté dades personals.
+App web instal·lable a l’iPhone. El pla, els horaris i el progrés no són aquí: viuen a la base de dades privada.
 
-- `app.js`: funcionament de la prova
-- `nuvol.js`: connexió amb Firebase, generat des de `codi-font/nuvol.font.js`
-- `sw.js`: ús sense connexió; cal canviar `VERSIO` a cada actualització
-- `codi-font/firestore.rules`: regles d’accés a les dades
+- `app.js`: pantalles i accions
+- `regles.js`: semàfor, càrrega, progressió i propostes
+- `estil.css`: disseny
+- `nuvol.js`: connexió amb Firebase, generada des de `codi-font/nuvol.font.js`
+- `sw.js`: cal canviar `VERSIO` a cada actualització
+- `proves/`: comprovació de les regles; necessita el fitxer privat del pla

@@ -1,65 +1,220 @@
 import {firebaseConfig} from './config.js';
+import {motor,ISO,D,suma,dif,dilluns,color,VER,CYCLE,BARRE,DIES,MESOS} from './regles.js';
+const $=s=>document.querySelector(s),app=$('#app');
+const e=s=>String(s??'').replace(/(\d) (s|m|km|kg|min|h)\b/g,'$1\u00a0$2').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const n=x=>String(Math.round(x*10)/10).replace('.',','),num=s=>{const x=parseFloat(String(s).replace(',','.'));return isFinite(x)&&x>=0?x:null};
+const local=['localhost','127.0.0.1'].includes(location.hostname),fals=local&&new URLSearchParams(location.search).get('avui');
+const avui=()=>fals||ISO(new Date());
+const diaN=d=>DIES[(D(d).getDay()+6)%7],maj=s=>s[0].toUpperCase()+s.slice(1),de=m=>/^[ao]/.test(m)?'d’'+m:'de '+m;
+const ABR=['gen.','febr.','març','abr.','maig','juny','jul.','ag.','set.','oct.','nov.','des.'];
+const data=d=>`${maj(diaN(d))} ${D(d).getDate()} ${de(MESOS[D(d).getMonth()])}`,curtaD=d=>`${D(d).getDate()} ${de(MESOS[D(d).getMonth()])}`;
+let docs=new Map(),pla=null,M=null,nuvol=null,bd=null,usuari,carregat=false,cau=true,errada='',brut=false;
+const U={obert:{},ext:{},sem:null,ruta:''};
 
-const $=i=>document.getElementById(i),KEY='prova-cua',rnd=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
-document.querySelectorAll('.tic').forEach(e=>e.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M4 12l6 6L20 6"/></svg>');
-const visita=rnd(),disp=/iPhone/.test(navigator.userAgent)?'iPhone':/iPad|Android/.test(navigator.userAgent)?'Un altre mòbil o tauleta':'Ordinador';
-const icona=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
-let nuvolActiu=!!firebaseConfig,cua=[],docs=[],col=null,segur=false,enviant=false,avis='';
-try{cua=JSON.parse(localStorage.getItem(KEY))||[]}catch{}
-const desa=()=>{try{localStorage.setItem(KEY,JSON.stringify(cua))}catch{}};
-const hora=t=>new Date(t).toLocaleString('ca-ES',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+/* ---------- dades ---------- */
+function posa(id,v){docs.set(id,v);bd.posa(id,v).catch(x=>avis('No s’ha pogut guardar ('+x.code+').'))}
+function treu(id){docs.delete(id);bd.treu(id).catch(x=>avis('No s’ha pogut esborrar ('+x.code+').'))}
+const g=id=>docs.get(id);
+function avis(t){const a=$('#avis');a.textContent=t;a.classList.add('on');clearTimeout(avis.t);avis.t=setTimeout(()=>a.classList.remove('on'),2800)}
+// aplica canvis de sessió o de classe
+function aplica(ll,motiu){for(const o of ll||[]){if(o.cls)posa('cls-'+o.cls,{t:'cls',v:o.v,motiu});else{const a={...(g('can-'+o.id)||{t:'can'})};posa('can-'+o.id,{...a,...o.set,motiu})}}}
+function historial(txt,motiu,dec){posa('his-'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),{t:'his',d:avui(),txt,motiu:motiu||'',dec})}
+function marca(s,est,x={}){posa('reg-'+s.id,{t:'reg',e:est,d:s.data,x:0,...x})}
+
+/* ---------- peces ---------- */
+const IC={avui:'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4',cal:'M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM4 10h16M8 3v4M16 3v4',ent:'M3 9v6M6 7v10M18 7v10M21 9v6M6 12h12',nut:'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 3c-2 1-3 4-3 8h3M17 3v18',per:'M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21c1-4 4-6 8-6s7 2 8 6',enr:'M15 5l-7 7 7 7'};
+const ic=k=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[k]}"/></svg>`;
+const nav=a=>`<nav aria-label="Seccions">${[['avui','Avui'],['cal','Calendari'],['ent','Entrenament'],['nut','Nutrició'],['per','Perfil']].map(([k,t])=>`<a href="#${k}"${k===a?' aria-current="page"':''}>${ic(k)}${t}</a>`).join('')}</nav>`;
+const enrere=(h,t)=>`<a class="enrere" href="#${h}">${ic('enr')}${e(t)}</a>`;
+const quant=s=>s.out?'':s.km?n(s.km)+' km':s.o?'opcional':Math.round(s.min)+' min';
+const estat=s=>s.reg?.e==='fet'?'Feta':s.reg?.e==='no'?'No feta':'';
+const btn=(a,t,c='b1',x='')=>`<button class="b ${c}" data-a="${a}" ${x}>${t}</button>`;
+const det=(k,t,sub,cos)=>`<details data-k="${e(k)}"${U.obert[k]?' open':''}><summary>${e(t)}<span>${e(sub||'')}</span></summary>${cos}</details>`;
+const subS=s=>s.t==='running'?[pla.cur[s.c]&&s.q?pla.cur[s.c].pr.split(' amb ')[0]:'',Math.round(s.min)+' min',ritme(s)].filter(Boolean).join(' · '):s.r?[VER[s.v].n==='Completa'?'':VER[s.v].n,s.canviada?'adaptada':''].filter(Boolean).join(' · ')||pla.obj[s.r]:s.nota||'';
+const ritme=s=>(pla.cur[s.c]?.ri||'5:50–6:20 · RPE 3–4').split(' · ')[0]+' per km';
+const proposta=(p,i)=>`<section class="c av"><div><h2>${e(p.t)}</h2><p class="tx" style="margin-top:4px">${e(p.p)}</p></div><div class="bs">${btn('prop-si',e(p.ok),'b1',`data-i="${i}"`)}${btn('prop-no','Deixar-ho igual','b2',`data-i="${i}"`)}</div></section>`;
+
+/* ---------- pantalles ---------- */
+const P={};
+P.avui=d=>{const av=avui(),es=!d||d===av;d=d||av;const w=M.setDe(d);
+  const tit=`<header>${es?'':enrere('cal-'+dilluns(d),'Calendari')}<p class="sobre">${w?`${w.n>12?'':'Setmana '+w.n+' · '}${e(w.bloc)}`:'El meu pla'}</p><h1>${data(d)}</h1></header>`;
+  if(!w)return`<main>${tit}<section class="hero"><h2>${d<pla.inici?'El pla comença dilluns':'El pla s’acaba aquí'}</h2><p>${d<pla.inici?e(pla.abans):'Cal afegir-hi les setmanes següents.'}</p>${d<pla.inici?`<a class="b b1" href="#cal-${pla.inici}">Veure la setmana 1</a>`:''}</section>${d<pla.inici?inicial():''}</main>${nav('avui')}`;
+  const ss=M.sesDia(d),pr=M.principal(d),al=ss.filter(s=>s.id!==pr?.id),cl=M.cls(d),ex=M.extres(w.id).filter(x=>x.d===d),sem=g('sem-'+d);let h=tit;
+  if(es||sem?.e){const c=sem?.e?color(sem):'';h+=`<${es?'a href="#sem"':'div'} class="c sem"><i class="pt ${c}"></i><b>${c?{verd:'Verd: sessió prevista',groc:'Groc: millor suau',vermell:'Vermell: recupera'}[c]:'Com et trobes avui?'}</b><span>${c?`Cames ${sem.c} · Son ${sem.s}`:'Opcional'}</span></${es?'a':'div'}>`}
+  if(es&&sem?.dolor>=4)h+=`<section class="c"><h2>Dolor de ${sem.dolor} sobre 10</h2><p class="tx" style="margin-top:4px">No corris fins que caminis sense dolor. <a class="lk" style="min-height:0" href="#dolor">Veure les pautes</a></p></section>`;
+  if(pr){const f=pr.reg?.e==='fet',no=pr.reg?.e==='no';
+    h+=`<section class="hero"><div class="fila"><div><h2>${e(pr.n)}</h2><p>${e(subS(pr))}</p></div><p class="q">${quant(pr)}</p></div>${pr.nota&&!pr.r?`<p>${e(pr.nota)}</p>`:''}<div class="bs"><a class="b b1" href="#ses-${pr.id}">Veure la sessió</a>${d<=av&&!pr.o?btn('toggle',f?'Feta ✓':no?'No feta':'Marcar feta','b2 '+(f||no?'on':''),`data-id="${pr.id}" aria-pressed="${f}"`):''}</div></section>`}
+  else h+=`<section class="hero"><h2>${cl.length?'Sense sessió personal':'Dia lliure'}</h2><p>${M.sesSet(w).some(s=>s.out&&s.data===d)?'Has deixat la sessió d’avui. No cal recuperar-la.':'Descans o oci. També forma part del pla.'}</p></section>`;
+  if(es){const rs=revSet(),pp=M.propostes().filter(p=>!(rs&&p.dubte));U.prop=pp;h+=pp.slice(0,1).map(proposta).join('')+rs+pesosCard(pr)+(rs?'':pausaCard())}
+  const ll=[...cl.map(c=>[c.h,`<a href="#cls-${c.id}"><span class="h">${c.h.replace(/^0/,'')}</span><i class="m"></i><span class="f ${c.no?'no':''}">${c.k==='c'?'Cycle':'Barre'}</span><span class="r">${c.no?'No hi ha classe':(c.k==='c'?CYCLE:BARRE)[c.v]}</span></a>`]),...al.map(s=>['50',`<a href="#ses-${s.id}"><span class="h"></span><i class="m e"></i><span class="f">${e(s.n)}</span><span class="r">${estat(s)||quant(s)}</span></a>`]),...ex.map(x=>['60',`<li><span class="h"></span><i class="m e"></i><span class="f">${e(x.n)}</span><span class="r">${durada(x.min)}</span><button class="lk" data-a="treu-ext" data-id="${x.id}" aria-label="Esborrar ${e(x.n)}">Esborrar</button></li>`])].sort((a,b)=>a[0]<b[0]?-1:1);
+  if(ll.length)h+=`<section><h2 style="margin-bottom:4px">${es?'El teu dia':'Aquell dia'}</h2><ul class="ll">${ll.map(x=>x[1]).join('')}</ul></section>`;
+  if(w.av)h+=`<p class="nt">${e(w.av)}</p>`;
+  if(d<=av)h+=`<a class="b b2" href="#extra-${d}">Tinc un altre pla</a>`;
+  return`<main>${h}</main>${nav(es?'avui':'cal')}`};
+const durada=m=>m>=60?Math.floor(m/60)+' h'+(m%60?' '+m%60:''):m+' min';
+function inicial(){return`<section class="c av"><div><h2>Ja pots deixar-ho a punt</h2><p class="tx" style="margin-top:4px">Si saps els pesos que fas servir, apunta’ls ara. Si no, els trobaràs a la primera setmana.</p></div><div class="bs"><a class="b b2" href="#pesos-upper">Upper Body</a><a class="b b2" href="#pesos-lower">Lower Body</a></div></section>`}
+function revSet(){const av=avui(),w=dilluns(av),ant=suma(w,-7),dg=D(av).getDay()===0;let id=null,p=[];
+  if(M.set(ant)&&!g('rvs-'+ant)&&!dg){p=M.pendents(ant,w);if(p.length)id=ant}
+  if(!id&&dg&&!g('rvs-'+w)){p=M.pendents(w,av);if(p.length)id=w}
+  if(!id)return'';return`<section class="c av"><div><h2>${p.length===1?'Queda 1 sessió sense marcar':`Queden ${p.length} sessions sense marcar`}</h2><p class="tx" style="margin-top:4px">${p.map(s=>e(s.n)+' ('+diaN(s.data)+')').join(', ')}.</p></div><div class="bs">${btn('totes',p.length===1?'Feta':'Totes fetes','b1',`data-id="${id}"`)}<a class="b b2" href="#cal-${id}">Revisar</a></div><button class="lk" data-a="rvs-no" data-id="${id}">Ara no</button></section>`}
+function pesosCard(s){const r=M.revisio();if(r)return`<section class="c av"><div><h2>Toca pujar pes?</h2><p class="tx" style="margin-top:4px">El pla preveu pujar pes avui on ja hagis arribat al màxim de repeticions.</p></div><a class="b b1" href="#rev-${r.s.id}">Revisar els pesos</a></section>`;
+  if(s?.r&&s.v==='completa'&&!pla.pes[s.r].some(x=>M.pes(x)!=null))return`<section class="c av"><div><h2>Apunta els pesos d’avui</h2><p class="tx" style="margin-top:4px">Només un cop. L’app te’ls recordarà a cada sessió.</p></div><a class="b b2" href="#pesos-${s.r}">Apuntar els pesos</a></section>`;return''}
+function pausaCard(){return M.silenci()?`<section class="c av"><div><h2>Has parat uns dies?</h2><p class="tx" style="margin-top:4px">Fa dues setmanes que no hi ha cap sessió marcada.</p></div><div class="bs"><a class="b b1" href="#pausa">Sí, torno ara</a>${btn('sil-no','No, tot bé','b2')}</div></section>`:''}
+
+P.ses=id=>{const s=M.ses(id);if(!s)return P.avui();const av=avui(),tor=s.data===av?['avui','Avui']:['dia-'+s.data,maj(diaN(s.data))];
+  let c='';if(s.nota)c+=`<p class="tx" style="padding-bottom:4px">${e(s.nota)}</p>`;
+  if(s.canviada&&s.motiu)c+=`<p class="nt">Adaptada: ${e(s.motiu.toLowerCase())}. <button class="lk" style="min-height:0" data-a="original" data-id="${id}">Tornar a la sessió original</button></p>`;
+  if(s.out)c+=`<p class="tx">Aquesta sessió s’ha deixat. ${e(pla.rec)}</p>`;
+  else if(s.r)c+=forca(s);else if(s.t==='running')c+=running(s);else if(s.t==='cursa')c+=cursa();else c+=s.c==='PA'?`<p class="tx">Camina 20 minuts a ritme tranquil.</p>`:mob(s.c);
+  const obj=s.r&&s.v!=='recuperacio'?pla.obj[s.r]:s.t==='running'?(pla.cur[s.c]?.o||'Sumar quilòmetres amb ritme de conversa')+'.':'';
+  return`<header class="cap">${enrere(...tor)}<div class="fila"><h1>${e(s.n)}</h1><p>${quant(s)==='opcional'?Math.round(s.min)+' min':quant(s)}</p></div>${obj?`<p class="tx">${e(obj)}</p>`:''}</header><main class="sub" tabindex="0" aria-label="Contingut de la sessió">${c}</main>${s.out?'':peu(s)}`};
+function peu(s){const r=s.reg,av=avui(),id=`data-id="${s.id}"`;
+  if(s.data>av)return s.o||s.t==='cursa'?'':`<footer><a class="b b2" href="#moure-${s.id}">Moure la sessió</a></footer>`;
+  if(!r)return`<footer><div class="bs">${btn('fet',s.t==='cursa'?'Cursa feta':'Entrenament fet','b1',id)}${s.o||!s.p?'':btn('nofet','No l’he fet','b2',id)}</div>${s.p&&s.t!=='cursa'&&av<suma(s.w.id,6)?`<a class="lk" style="justify-content:center" href="#moure-${s.id}">Moure a un altre dia</a>`:''}</footer>`;
+  const cap=t=>`<div class="fila"><p style="font-weight:600">${t}</p><button class="lk" data-a="desfer" ${id}>Desfer</button></div>`;
+  if(r.e==='fet')return`<footer aria-live="polite">${cap('Fet. Com ha anat?')}<div class="op t3">${[['-1','Més fàcil'],['0','Com previst'],['1','Més dur']].map(([v,t])=>`<button data-a="esforc" ${id} data-v="${v}" aria-pressed="${String(r.x||0)===v}">${t}</button>`).join('')}</div>${s.km?`<a class="lk" href="#temps-${s.id}">${r.temps?`${n(r.km||s.km)} km en ${tempsTxt(r.temps)} · ${pas(r.temps,r.km||s.km)}/km`:'Afegir el temps (opcional)'}</a>`:'<p class="nt">Opcional. Si no toques res, queda com estava previst.</p>'}</footer>`;
+  const o=M.recol(s);U.recol=o;return`<footer aria-live="polite">${cap('D’acord, no feta.')}${o.length?`<div class="bs">${o.map((x,i)=>btn('recol',e(x.n),'b1',`${id} data-i="${i}" style="min-height:48px;font-size:15px"`)).join('')}${btn('deixar','Deixar-la','b2',id)}</div>`:'<p class="nt">No cal recuperar-la. El pla continua amb la sessió següent.</p>'}</footer>`}
+const tempsTxt=m=>{const s=Math.round(m*60),h=Math.floor(s/3600),x=Math.floor(s%3600/60),y=s%60;return(h?h+':'+String(x).padStart(2,'0'):x)+':'+String(y).padStart(2,'0')};
+const pas=(m,km)=>{const s=Math.round(m*60/km);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const ser=t=>{const m=t.match(/^(\d+ × [\d–]+(?: s| m)?)(.*)$/);return m?`${e(m[1])}${m[2].trim()?`<small>${e(m[2].trim())}</small>`:''}`:e(t)};
+function kg(c,s){const k=M.pes(c);if(k==null)return'';const f=s.pc||(s.v==='curta'?.875:0);return(f?'uns '+n(Math.round(k*f*2)/2):n(k))+' kg'+(pla.ma.includes(c)&&c!=='U3'&&c!=='U4'?' per mà':'')}
+function exercici(c,x,s){const q=pla.ex[c],se=s.v==='2s'?x.s.replace(/^3 ×/,'2 ×'):x.s;
+  return`<article class="c"><div class="fila"><h3>${e(q.n)}</h3><p class="s">${ser(se)}</p></div><p class="nt" style="margin:4px 0 8px">${[kg(c,s),x.d&&x.d!=='—'?'descans '+x.d:''].filter(Boolean).map(e).join(' · ').replace(/^d/,'D')}</p><p class="tx" style="color:var(--ink)">${e(q.e)}.</p><details data-k="x${c}"${U.obert['x'+c]?' open':''}><summary>Errors, músculs i alternativa</summary><p>Evita: ${e(q.er.charAt(0).toLowerCase()+q.er.slice(1))}.</p><p>${e(q.o)}.</p><p>Alternativa: ${e(q.a.charAt(0).toLowerCase()+q.a.slice(1))}.</p></details></article>`}
+function forca(s){const ll=x=>`<ul class="ll">${x.map(i=>`<li><span class="f">${e(i.n)}</span><span class="r">${e(i.q)}${i.k?'<br>'+e(i.k):''}</span></li>`).join('')}</ul>`;
+  if(s.v==='activacio')return ll(pla.activ);if(s.v==='lleugera'&&s.r==='lower')return ll(pla.lleugera);if(s.v==='recuperacio')return`<p class="tx">${e(pla.rec)}</p>`+mob('M3');
+  let h=det('esc'+s.r,'Escalfament',s.r==='upper'?'6 min':'7 min',`<ul class="tx" style="display:grid;gap:6px">${pla.esc[s.r].map(x=>`<li>${e(x)}</li>`).join('')}</ul>`);
+  if(s.v==='curta'&&s.r==='lower')h+=`<div class="exs">${pla.curta.map(x=>exercici(x.c,x,s)).join('')}</div><p class="nt">Pes: entre el 85 i el 90 % de l’habitual. Avui no es puja pes. Si tens les cames lleugeres, pots fer una segona sèrie dels tres últims.</p>`;
+  else{const b={};for(const[c,x]of Object.entries(pla.ex))if(c[0]===(s.r==='upper'?'U':'L'))(b[x.b]??=[]).push(c);
+    const k=Object.keys(b);h+=k.map((z,i)=>{const cs=b[z],cos=`<div class="exs">${cs.map(c=>exercici(c,pla.ex[c],s)).join('')}</div>`,al=cs.length>1?'Alterna’ls: una sèrie de cada, i torna a començar.':'';
+      return i?det('b'+s.r+z,'Bloc '+z,cs.length+(cs.length>1?' exercicis':' exercici'),(al?`<p class="nt" style="margin-bottom:10px">${al}</p>`:'')+cos):`<section><h2>Bloc ${z}</h2><p class="nt" style="margin:2px 0 12px">${al}</p>${cos}</section>`}).join('')}
+  return h+`<a class="b b2" href="#pesos-${s.r}">Els meus pesos</a>`}
+function mob(c){const r=pla.mob[c];return`<ul class="ll">${r.ll.map(x=>`<li style="align-items:flex-start;padding:12px 0"><span class="f"><b style="font-weight:600">${e(x.n)}</b><br><span class="nt">${e(x.k)}.${x.x?' '+e(x.x):''}</span></span><span class="r" style="max-width:36%">${e(x.q)}</span></li>`).join('')}</ul>`}
+function running(s){const r=pla.cur[s.c]||{es:'Primer km molt suau',pr:n(Math.max(1,s.km-1.5))+' km continus',to:'500 m trotant fluix'},ad=s.canviada&&s.km!==s.base.km&&pla.cur[s.c];
+  const f=[['Escalfament',r.es],['Part principal',ad?'La resta, a ritme suau fins a '+n(s.km)+' km':r.pr],['Ritme',ad?'5:50–6:20 · RPE 4':r.ri||'5:50–6:20 · RPE 3–4'],['Tornada a la calma',r.to],['Durada aproximada',Math.round(s.min)+' min']];
+  return det('M1','Abans: activació','8 min',mob('M1'))+`<section class="c"><dl>${f.map(([a,b],i)=>`<div style="padding:10px 0;${i?'border-top:1px solid var(--line)':''}"><dt class="nt">${a}</dt><dd style="font-size:17px;line-height:23px;${i===1||i===2?'font-weight:600':''}">${e(b)}</dd></div>`).join('')}</dl></section><p class="nt">Si fa calor, hi ha pujades o vas cansada, mana l’esforç i no el rellotge.${s.q?' Si surts amb les cames carregades, fes 6 km suaus.':''}</p>`+det('M2','Després: estiraments','10 min',mob('M2'))}
+function cursa(){const r=pla.repte;return`<section><h2>El matí de la cursa</h2><ul class="ll" style="margin-top:6px">${r.hores.map(([h,t])=>`<li><span class="h" style="width:78px">${e(h)}</span><span class="f">${e(t)}</span></li>`).join('')}</ul></section><section><h2>Com córrer-la</h2><ul class="ll" style="margin-top:6px">${r.trams.map(([a,b,c])=>`<li style="padding:10px 0"><span class="f"><b style="font-weight:600">${e(a)}</b> · ${e(b)}<br><span class="nt">${e(c)}.</span></span></li>`).join('')}</ul></section>${r.notes.map(x=>`<p class="nt">${e(x)}</p>`).join('')}`+det('M1','Activació','8 min',mob('M1'))}
+
+P.temps=id=>{const s=M.ses(id),r=s.reg||{};return`<main>${enrere('ses-'+id,s.n)}<h1>Afegir el temps</h1><p class="tx">Opcional. Amb tres sortides del mateix tipus, veuràs la tendència del ritme.</p><form data-f="temps" data-id="${id}" style="display:grid;gap:16px"><label class="cmp">Temps, en minuts o h:mm:ss<input id="t1" type="text" autocomplete="off" placeholder="36:30" value="${r.temps?tempsTxt(r.temps):''}"></label><label class="cmp">Quilòmetres<input id="t2" type="text" inputmode="decimal" autocomplete="off" value="${n(r.km||s.km)}"></label><button class="b b1">Guardar</button></form></main>`};
+P.moure=id=>{const s=M.ses(id),l=M.llocs(s);U.llocs=l;return`<main>${enrere('ses-'+id,s.n)}<div><h1>Moure la sessió</h1><p class="tx" style="margin-top:4px">${e(s.n)}. Dins de la mateixa setmana. Ara és ${diaN(s.data)}.</p></div>${l.length?`<ul class="ll">${l.map((x,i)=>x.no?`<li><span class="f" style="color:var(--mut)">${maj(diaN(x.d))} ${D(x.d).getDate()}<br><span class="nt">${e(x.no)}</span></span></li>`:`<button data-a="moure" data-id="${id}" data-i="${i}"><span class="f"><b style="font-weight:600">${maj(diaN(x.d))} ${D(x.d).getDate()}</b>${x.avis?`<br><span class="nt">${e(x.avis)}</span>`:''}</span><span class="lk">Moure aquí</span></button>`).join('')}</ul>`:'<p class="tx">Aquesta setmana ja no hi queda cap dia.</p>'}</main>`};
+P.sem=()=>{const d=avui(),v=U.sem??=(g('sem-'+d)?.e?{...g('sem-'+d)}:{}),q=[['e','Energia','Molt baixa','Molt alta'],['c','Cames','Molt carregades','Lleugeres'],['s','Son','He dormit malament','He dormit molt bé']];
+  let r='';if(v.e&&v.c&&v.s){const x=M.propSemafor(d,v);U.psem=x;r=`<section class="c av" aria-live="polite"><div class="fila" style="justify-content:flex-start"><h2 style="display:flex;align-items:center;gap:10px"><i class="pt ${x.c}" style="width:16px;height:16px"></i>${{verd:'Verd',groc:'Groc: millor suau',vermell:'Vermell: recupera'}[x.c]}</h2></div><p class="tx" style="color:var(--ink)">${e(x.t)}</p>${x.o.length?btn('sem-si','Acceptar el canvi')+btn('sem-no','Deixar-ho igual','b2'):btn('sem-ok','Guardar')}</section>`}
+  return`<main><div class="fila">${enrere('avui','Avui')}<a class="lk" href="#dolor">Tinc dolor</a></div><div><h1>Com et trobes?</h1><p class="tx" style="margin-top:4px">Només si vols. Sense resposta, el pla segueix igual.</p></div>${q.map(([k,t,a,z])=>`<fieldset><legend>${t}</legend><div class="op t5">${[1,2,3,4,5].map(i=>`<button data-a="sem" data-k="${k}" data-v="${i}" aria-pressed="${v[k]===i}" aria-label="${t}: ${i} de 5">${i}</button>`).join('')}</div><div class="ex"><span>${a}</span><span>${z}</span></div></fieldset>`).join('')}${r}</main>`};
+P.dolor=()=>{const v=g('sem-'+avui())?.dolor;return`<main>${enrere('avui','Avui')}<div><h1>Tinc dolor</h1><p class="tx" style="margin-top:4px">El dolor va a part del semàfor i sempre mana.</p></div><fieldset><legend>Quant et fa mal?</legend><div class="op"><button data-a="dolor" data-v="2" aria-pressed="${v===2}">De 0 a 3, i no augmenta</button><button data-a="dolor" data-v="5" aria-pressed="${v===5}">4 o més, o em fa coixejar</button>${v?'<button data-a="dolor" data-v="0">Ja no em fa mal</button>':''}</div></fieldset>${v===2?'<section class="c"><p class="tx">Pots continuar suau i observar-ho durant 24 hores. Si augmenta, atura’t.</p></section>':v===5?'<section class="c"><p class="tx">Atura la sessió i no corris fins que caminis sense dolor. La sessió d’avui no es recupera.</p></section>':''}<section class="c"><h2>Demana ajuda</h2><p class="tx" style="margin-top:6px"><b>Urgent:</b> dolor al pit, mareig o falta d’aire anormal. Atura’t i truca al 112.</p><p class="tx" style="margin-top:8px"><b>Fisioterapeuta o metge:</b> si dura més de 7 dies, està molt localitzat en un os o hi ha inflor.</p></section></main>`};
+P.cls=(d,k)=>{const c=M.cls(d).find(x=>x.k===k);if(!c)return P.avui();const T=k==='c'?CYCLE:BARRE,op=k==='c'?[6,5,3,2]:[1,2,3,5],col={6:1,5:2,3:3,2:4}[c.v];
+  return`<main>${enrere(d===avui()?'avui':'dia-'+d,d===avui()?'Avui':maj(diaN(d)))}<div><p class="sobre">${data(d)} · ${c.h.replace(/^0/,'')}</p><h1>${k==='c'?'Cycle':'Barre'}</h1><p class="tx" style="margin-top:4px">${c.no?'No hi ha classe.':`${c.corregida?'Has indicat':'Recomanat'}: ${T[c.v].toLowerCase()}.`} Compta sola; canvia-ho només si és diferent.</p></div><div class="op t2">${op.map(v=>`<button data-a="cls" data-id="${c.id}" data-v="${v}" aria-pressed="${!c.no&&c.v===v}">${T[v]}</button>`).join('')}</div><div class="bs">${btn('cls-no',c.no?'Sí que n’hi ha':'No hi ha classe','b2',`data-id="${c.id}"`)}${g('cls-'+c.id)&&!c.no?btn('cls-torna','Tornar a la recomanació','b2',`data-id="${c.id}"`):''}</div>${k==='c'&&!c.no?`<section><h2 style="margin-bottom:6px">Com fer-la</h2><table><tbody>${pla.cycle.map(r=>`<tr><td>${e(r[0])}</td><td>${e(r[col])}</td></tr>`).join('')}</tbody></table><p class="nt" style="margin-top:10px">La intensitat que demanes a les alumnes no canvia, només la teva.</p></section>`:''}</main>`};
+P.extra=d=>{const x=U.ext,o=(k,v,t)=>`<button data-a="ext" data-k="${k}" data-v="${v}" aria-pressed="${String(x[k])===String(v)}">${t}</button>`;
+  return`<main>${enrere(d===avui()?'avui':'dia-'+d,'Enrere')}<div><h1>Tinc un altre pla</h1><p class="tx" style="margin-top:4px">Suma a la càrrega i, si cal, et proposo un ajust.</p></div><fieldset><legend>Què és?</legend><div class="op t3">${['Excursió','Bicicleta','Pilates','Pàdel','Ioga','Una altra'].map(t=>o('n',t,t)).join('')}</div></fieldset><fieldset><legend>Quanta estona?</legend><div class="op t3">${[[60,'1 h'],[90,'1 h 30'],[120,'2 h'],[180,'3 h'],[240,'4 h o més']].map(([v,t])=>o('min',v,t)).join('')}</div></fieldset><fieldset><legend>Quin esforç?</legend><div class="op t3">${[[3,'Suau'],[5,'Mitjà'],[7,'Dur']].map(([v,t])=>o('rpe',v,t)).join('')}</div></fieldset>${btn('ext-ok','Afegir','b1',`data-d="${d}" ${x.min&&x.rpe?'':'disabled'}`)}</main>`};
+P.extprop=()=>{const x=U.pext;if(!x)return P.avui();return`<main>${enrere('avui','Avui')}<div><h1>Afegit</h1><p class="tx" style="margin-top:4px">${e(x.e.n)}, ${durada(x.e.min)}. Perquè no s’acumuli, et proposo:</p></div><section class="c av"><ul class="tx" style="display:grid;gap:8px;color:var(--ink)">${x.o.map(y=>`<li>${e(y.txt)}</li>`).join('')}</ul>${btn('ext-si','Acceptar el canvi')}${btn('ext-no','Deixar-ho igual','b2')}</section></main>`};
+
+P.cal=id=>{const av=avui();id=M.set(id)?id:M.setDe(av)?.id||(av<pla.inici?pla.inici:pla.set.at(-1).id);const w=M.set(id),a=suma(id,-7),b=suma(id,7),k=M.km(id),f=suma(id,6),m=D(id).getMonth()===D(f).getMonth();
+  return`<main><header><div class="fila" style="align-items:flex-end"><div><p class="sobre">${w.n>12?'':'Setmana '+w.n+' · '}${n(M.sesSet(w).filter(s=>!s.out).reduce((t,s)=>t+(s.km||0),0))} km</p><h1>${m?D(id).getDate()+'–'+curtaD(f):[id,f].map(d=>D(d).getDate()+' '+ABR[D(d).getMonth()]).join(' – ')}</h1></div><a class="lk" href="#mes-${id.slice(0,7)}">Veure el mes</a></div></header><div class="fila">${M.set(a)?`<a class="lk" href="#cal-${a}">← Anterior</a>`:'<span></span>'}<span class="nt" style="text-align:center;flex:1">${e(w.tit)}</span>${M.set(b)?`<a class="lk" href="#cal-${b}">Següent →</a>`:'<span></span>'}</div><section>${[0,1,2,3,4,5,6].map(i=>{const d=suma(id,i),s=M.principal(d),cl=M.cls(d),ex=M.extres(id).filter(x=>x.d===d),al=M.sesDia(d).filter(x=>x.id!==s?.id);
+    return`<a class="dia ${d===av?'avui':''}" href="#${d===av?'avui':'dia-'+d}"><span class="n">${['Dl','Dt','Dc','Dj','Dv','Ds','Dg'][i]}<b>${D(d).getDate()}</b></span><span class="f"><span class="fila"><b class="${s?.reg?.e==='no'?'no':''}">${s?e(s.n):cl.length?'Només classes':'Dia lliure'}</b><span>${s?(s.reg?.e==='fet'?'✓ ':s.reg?.e==='no'?'No feta · ':'')+quant(s):''}</span></span><span class="nt">${[...al.map(x=>e(x.n)),...cl.filter(c=>!c.no).map(c=>(c.k==='c'?'Cycle ':'Barre ')+c.h.replace(/^0/,'')),...ex.map(x=>e(x.n))].join(' · ')||(s?'Sense classes':'Descans o oci')}</span></span></a>`}).join('')}</section></main>${nav('cal')}`};
+P.mes=m=>{const[y,x]=m.split('-').map(Number),p=m+'-01',q=(D(p).getDay()+6)%7,t=new Date(y,x,0).getDate(),av=avui(),f=k=>{const d=new Date(y,x-1+k,1);return ISO(d).slice(0,7)};
+  return`<main><header><p class="sobre">${y}</p><div class="fila"><h1>${maj(MESOS[x-1])}</h1><a class="lk" href="#cal">Setmana</a></div></header><div class="fila">${f(-1)>=pla.inici.slice(0,7)?`<a class="lk" href="#mes-${f(-1)}">← Anterior</a>`:'<span></span>'}${f(1)<=pla.set.at(-1).id.slice(0,7)?`<a class="lk" href="#mes-${f(1)}">Següent →</a>`:''}</div><div class="mes">${['Dl','Dt','Dc','Dj','Dv','Ds','Dg'].map(d=>`<span>${d}</span>`).join('')}${'<span></span>'.repeat(q)}${Array.from({length:t},(_,i)=>{const d=m+'-'+String(i+1).padStart(2,'0'),s=M.setDe(d)&&M.principal(d),v=s?.p&&!s.out;return`<a href="#dia-${d}" class="${d===av?'avui':''}" aria-label="${data(d)}${v?', '+e(s.n):''}">${i+1}<i class="${!v?'o':s.l||s.t==='cursa'?'l':''}"></i></a>`}).join('')}</div><div class="ley"><span><i style="background:var(--v)"></i>Força o running</span><span><i style="background:#C05A00"></i>Tirada llarga o cursa</span></div></main>${nav('cal')}`};
+
+const seg=a=>`<div class="seg">${[['ent','Progrés'],['guies','Guies'],['hist','Historial']].map(([k,t])=>`<a href="#${k}"${k===a?' aria-current="page"':''}>${t}</a>`).join('')}</div>`;
+P.ent=()=>{const av=avui(),dc=M.diesCursa(),cw=M.setDe(av)?.id||pla.inici,ix=pla.set.findIndex(w=>w.id===cw),i0=ix<8?0:ix-5,ws=pla.set.slice(i0,i0+8);
+  let f=0,t=0,du=0;for(const w of pla.set){if(w.id>av)break;for(const s of M.sesSet(w))if(s.p&&!s.out&&(s.data<av||s.reg)){t++;if(s.reg?.e==='fet')f++;else if(!s.reg)du++}}
+  const c=av>=pla.inici&&M.setDe(av)?M.carrega(cw):null,ct=!c?'Encara no':c.exc>.3?'Molt alta':c.exc>.15?'Alta':'Dins del pla',km=ws.map(w=>({w,...M.km(w.id)})),mx=Math.max(...km.map(k=>Math.max(k.prev,k.fets+k.dubte)),1);
+  const pes=[...pla.pes.upper,...pla.pes.lower].map(x=>[x,g('pes-'+x)?.punts]).filter(x=>x[1]?.length);
+  const ri={};for(const w of pla.set){if(w.id>av)break;for(const s of M.sesSet(w))if(s.reg?.temps)(ri[s.l?'Tirada llarga':s.q?'Sessió de qualitat':s.t==='cursa'?'Cursa':'Rodatge suau']??=[]).push([s.data,s.reg.temps,s.reg.km||s.km])}
+  const cs=pla.set.filter(w=>w.id<cw&&w.id>=suma(cw,-56)).reverse();
+  return`<main><header><p class="sobre">${dc>1?dc+' dies per a la '+e(pla.repte.n):dc===1?'Demà és la cursa':dc===0?'Avui és la cursa':'Base general'}</p><h1>Progrés</h1></header>${seg('ent')}<dl class="tl"><div class="c"><dt>Sessions fetes</dt><dd>${t?`${f} de ${t}`:'0'}${du?`<small>${du} sense marcar</small>`:''}</dd></div><div class="c"><dt>Càrrega estimada</dt><dd>${ct}${c?`<small>${c.exc>0?'+':''}${Math.round(c.exc*100)} % aquesta setmana</small>`:''}</dd></div></dl>
+<section><h2>Quilòmetres per setmana</h2><div class="ley"><span><i style="background:var(--v)"></i>Fets</span>${km.some(k=>k.dubte)?'<span><i style="background:#8DB3A6"></i>Sense marcar</span>':''}<span><i style="background:#CBD6D1"></i>Previstos</span></div><div class="bar" role="img" aria-label="${km.map(k=>`Setmana ${k.w.n}: ${n(k.fets)} de ${n(k.prev)} km`).join('. ')}">${km.map(k=>{const top=Math.max(k.prev,k.fets+k.dubte)||1;return`<div class="k"><span style="font-weight:${k.w.id===cw?700:400}">${n(k.prev)}</span><div class="p" style="height:${top/mx*112}px"><i style="height:${k.fets/top*100}%"></i><i class="d" style="height:${k.dubte/top*100}%"></i></div><span class="e">${k.w.n<13?'S'+k.w.n:D(k.w.id).getDate()+'/'+(D(k.w.id).getMonth()+1)}</span></div>`}).join('')}</div></section>
+<section><h2 style="margin-bottom:6px">Pesos</h2>${pes.length?`<ul class="ll">${pes.map(([x,p])=>`<li><span class="f">${e(pla.ex[x].n)}</span><span class="r">${p.length>1?n(p[0].kg)+' → ':''}<b style="color:var(--ink);font-size:15px">${n(p.at(-1).kg)} kg</b></span></li>`).join('')}</ul>`:'<p class="nt">Apareixeran quan apuntis els pesos per primera vegada.</p>'}<div class="bs" style="margin-top:8px"><a class="b b2" href="#pesos-upper">Upper Body</a><a class="b b2" href="#pesos-lower">Lower Body</a></div></section>
+<section><h2 style="margin-bottom:4px">Ritme</h2>${Object.keys(ri).length?Object.entries(ri).map(([k,l])=>{const a=l.slice(-6);let te='';if(l.length>=3){const v=l.map(x=>x[1]*60/x[2]),h=Math.floor(v.length/2),q=z=>z.reduce((r,y)=>r+y,0)/z.length,di=Math.round(q(v.slice(-h))-q(v.slice(0,h)));te=Math.abs(di)<5?'Estable':di<0?`${-di} s/km més ràpid`:`${di} s/km més lent`}else te='Calen tres sortides per veure la tendència';return`<p style="font-weight:600;margin-top:8px;font-size:15px">${k} <span class="nt" style="font-weight:400">· ${te}</span></p><ul class="ll">${a.reverse().map(x=>`<li style="min-height:40px"><span class="f">${curtaD(x[0])} · ${n(x[2])} km</span><span class="r">${pas(x[1],x[2])} /km</span></li>`).join('')}</ul>`}).join(''):'<p class="nt">Apareixerà quan afegeixis el temps d’una sortida.</p>'}</section>
+${cs.length?`<section><h2 style="margin-bottom:6px">Càrrega per setmana</h2><table><thead><tr><th>Setmana</th><th>Prevista</th><th>Estimada</th></tr></thead><tbody>${cs.map(w=>{const x=M.carrega(w.id);return`<tr><td>${w.n<13?'S'+w.n+' · ':''}${curtaD(w.id)}</td><td>${x.prev}</td><td>${x.fiable?`${x.real} (${x.exc>0?'+':''}${Math.round(x.exc*100)} %)`:'Dades insuficients'}</td></tr>`}).join('')}</tbody></table><p class="nt" style="margin-top:8px">Minuts × esforç. És una estimació per comparar setmanes${cs.some(w=>M.carrega(w.id).cursa)?'; no inclou la cursa':''}.</p></section>`:''}</main>${nav('ent')}`};
+P.guies=()=>`<main><h1>Entrenament</h1>${seg('guies')}<section><h2>Força</h2><div class="ll" style="margin-top:4px">${[['upper','Upper Body','45 min'],['lower','Lower Body','47 min'],['curta','Lower Body, versió curta','28 min'],['lleugera','Lower Body, versió lleugera','18 min']].map(([k,t,q])=>`<a href="#guia-${k}"><span class="f">${t}</span><span class="r">${q}</span></a>`).join('')}</div></section><section><h2>Mobilitat i prevenció</h2><div class="ll" style="margin-top:4px">${Object.entries(pla.mob).map(([k,r])=>`<a href="#guia-${k}"><span class="f">${e(r.n)}<br><span class="nt">${e(r.q)}</span></span><span class="r">${r.min} min</span></a>`).join('')}</div></section><section><h2>Running</h2><div class="ll" style="margin-top:4px"><a href="#guia-ritmes"><span class="f">Ritmes de referència</span></a><a href="#ses-${pla.repte.data==='2027-02-28'?'2027-02-22-cursa':''}"><span class="f">Dia de la cursa</span><span class="r">${curtaD(pla.repte.data)}</span></a></div></section><section><h2>Classes</h2><div class="ll" style="margin-top:4px"><a href="#guia-cycle"><span class="f">Participació a Cycle</span></a></div></section></main>${nav('ent')}`;
+P.guia=k=>{let t,c;if(k==='ritmes'){t='Ritmes';c=`<ul class="ll">${pla.ritmes.map(r=>`<li style="padding:12px 0"><span class="f"><b style="font-weight:600">${e(r[0])}</b><br><span class="nt">${e(r[3])}. ${e(r[4])}.</span></span><span class="r">${e(r[1])}<br>RPE ${e(r[2])}</span></li>`).join('')}</ul>`}
+  else if(k==='cycle'){t='Participació a Cycle';c=[['Activa',1],['Mitjana',2],['Moderada',3],['Suau/tècnica',4]].map(([x,i])=>det('cy'+i,x,'RPE '+{1:'6–7',2:'5',3:'3–4',4:'1–2'}[i],`<table><tbody>${pla.cycle.map(r=>`<tr><td>${e(r[0])}</td><td>${e(r[i])}</td></tr>`).join('')}</tbody></table>`)).join('')}
+  else if(pla.mob[k]){t=pla.mob[k].n;c=mob(k)}else{const r=k==='upper'?'upper':'lower';t={upper:'Upper Body',lower:'Lower Body',curta:'Versió curta',lleugera:'Versió lleugera'}[k]||'Guia';c=forca({r,v:k==='curta'||k==='lleugera'?k:'completa'})}
+  return`<header class="cap">${enrere('guies','Guies')}<h1>${e(t)}</h1></header><main class="sub">${c}</main>`};
+P.hist=()=>{const o=[];for(const[id,v]of docs){if(v.t==='reg'){const s=M.ses(id.slice(4));if(s)o.push([s.data,id,`<a href="#ses-${s.id}"><i class="m ${v.e==='no'?'e':''}"></i><span class="f ${v.e==='no'?'no':''}">${e(s.n)}</span><span class="r">${v.e==='no'?'No feta':quant(s)+(v.x?v.x>0?' · més dur':' · més fàcil':'')}</span></a>`])}
+    else if(v.t==='sem'&&v.e)o.push([id.slice(4),id,`<li><i class="pt ${color(v)}" style="width:9px;height:9px"></i><span class="f">Semàfor ${color(v)}</span><span class="r">Energia ${v.e} · Cames ${v.c} · Son ${v.s}</span></li>`]);
+    else if(v.t==='ext')o.push([v.d,id,`<li><i class="m e"></i><span class="f">${e(v.n)}</span><span class="r">${durada(v.min)}</span></li>`]);
+    else if(v.t==='his')o.push([v.d,id,`<li style="padding:10px 0"><i class="m e" style="border-radius:50%"></i><span class="f">${e(v.txt)}<br><span class="nt">${e(v.motiu)}</span></span><span class="r">${e(v.dec)}</span></li>`])}
+  o.sort((a,b)=>a[0]===b[0]?(a[1]<b[1]?1:-1):a[0]<b[0]?1:-1);const l=o.slice(0,U.mesH||80);let ult='',h='';for(const[d,,x]of l){if(d!==ult){h+=`${ult?'</ul></section>':''}<section><h2 style="font-size:14px;color:var(--mut);font-weight:400">${data(d)}</h2><ul class="ll">`;ult=d}h+=x}if(ult)h+='</ul></section>';
+  return`<main><h1>Entrenament</h1>${seg('hist')}${h||'<p class="tx">Aquí hi haurà les sessions, els semàfors i els canvis que acceptis.</p>'}${o.length>l.length?btn('mes-hist','Veure’n més','b2'):''}</main>${nav('ent')}`};
+P.pesos=r=>`<main>${enrere('ent','Progrés')}<div><h1>Pesos · ${r==='upper'?'Upper Body':'Lower Body'}</h1><p class="tx" style="margin-top:4px">Posa el pes amb què acabes cada sèrie sentint que podries fer 2 o 3 repeticions més. Deixa en blanc el que no sàpigues.</p></div><form data-f="pesos" data-r="${r}" style="display:grid;gap:16px"><section class="c sp">${pla.pes[r].map(x=>`<label class="pz"><span class="f">${e(pla.ex[x].n)}</span><input type="text" inputmode="decimal" autocomplete="off" id="p-${x}" value="${M.pes(x)!=null?n2(M.pes(x)):''}" aria-label="Pes de ${e(pla.ex[x].n)}, en kg"><b>kg</b></label>`).join('')}</section><p class="nt">Amb manuelles, el pes d’una sola.</p><button class="b b1">Guardar els pesos</button></form></main>`;
+const n2=x=>String(x).replace('.',',');
+P.rev=id=>{const r=M.revisio();if(!r||r.s.id!==id)return P.avui();return`<main>${enrere('avui','Avui')}<div><h1>Toca pujar pes?</h1><p class="tx" style="margin-top:6px">${r.una?'Avui, només en un. Tria’l si has fet totes les repeticions amb marge les dues últimes sessions.':'Marca els exercicis en què has fet totes les repeticions amb marge, les dues últimes sessions.'}</p></div><form data-f="rev" data-id="${id}" style="display:grid;gap:16px"><section class="c sp">${r.ll.map(x=>`<label class="pz"><input type="${r.una?'radio':'checkbox'}" name="rv" value="${x}"><span class="f">${e(pla.ex[x].n)}</span><b>${n2(M.pes(x))} → ${n2(M.pujat(x))} kg</b></label>`).join('')}</section><p class="nt">Només t’ho pregunto quan el pla preveu pujar pes, com a màxim cada dues setmanes. Si has dormit menys de 6 hores, deixa-ho per a la propera.</p><button class="b b1">Actualitzar els pesos</button>${`<button type="button" class="b b2" data-a="rev-no" data-id="${id}">Ara no</button>`}</form></main>`};
+P.pausa=()=>`<main>${enrere('per','Perfil')}<div><h1>Torno després d’una pausa</h1><p class="tx" style="margin-top:4px">Refaig les tirades des de l’última que vas completar, amb increments màxims del 10 %.</p></div><fieldset><legend>Quantes setmanes has parat?</legend><div class="op t3">${[1,2,3].map(i=>`<button data-a="pausa" data-v="${i}">${i===3?'3 o més':i}</button>`).join('')}</div></fieldset><p class="nt">Si has tingut febre, espera 24–48 hores des de l’últim dia de febre i torna amb una sessió suau.</p></main>`;
+P.nut=()=>`<main><h1>Nutrició</h1><section class="c"><h2>Encara no està activa</h2><p class="tx" style="margin-top:6px">És el mòdul següent. Quan Training funcioni bé, aquí hi haurà el menú setmanal i la llista de la compra.</p></section></main>${nav('nut')}`;
+P.per=()=>`<main><h1>Perfil</h1><section class="c"><p class="nt">Compte</p><p style="font-weight:600;overflow-wrap:anywhere">${e(usuari?.correu||'')}</p><p class="nt" style="margin-top:4px">${cau?'Sense connexió amb el núvol ara mateix. El que marquis s’enviarà després.':'Tot guardat al teu compte.'}</p></section><section><h2>El teu pla</h2><div class="ll" style="margin-top:4px"><a href="#ses-2027-02-22-cursa"><span class="f">${e(pla.repte.n)}</span><span class="r">${curtaD(pla.repte.data)}</span></a><a href="#pausa"><span class="f">Torno després d’una pausa</span></a><a href="#guia-ritmes"><span class="f">Ritmes de referència</span></a><a href="#carrega"><span class="f">Actualitzar el fitxer del pla</span><span class="r">${e(pla.versio)}</span></a></div></section>${btn('surt','Tancar la sessió','b2')}</main>${nav('per')}`;
+P.carrega=()=>`<main>${pla?enrere('per','Perfil'):''}<div><h1>${pla?'Actualitzar el pla':'Carrega el teu pla'}</h1><p class="tx" style="margin-top:6px">${pla?'Tria el fitxer nou. Les sessions marcades, els pesos i l’historial es conserven.':'Només un cop. Tria el fitxer «El-meu-pla-dades.json». Es guarda al teu compte i apareix a tots els teus dispositius.'}</p></div><label class="b b1" style="cursor:pointer;position:relative">Triar el fitxer<input type="file" id="fitxer" accept=".json,application/json" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>${errada?`<p class="tx" role="alert">${e(errada)}</p>`:''}${pla?'':btn('surt','Tancar la sessió','b2')}</main>`;
+P.entra=()=>`<main><div style="margin-top:8vh"><h1>El meu pla</h1><p class="tx" style="margin-top:4px">Entra amb el correu i la contrasenya que vas crear.</p></div><form data-f="entra" style="display:grid;gap:16px"><label class="cmp">Correu<input id="correu" type="email" autocomplete="username" required></label><label class="cmp">Contrasenya<input id="clau" type="password" autocomplete="current-password" required></label><p id="errada" class="tx" role="alert"></p><button class="b b1">Entrar</button><button type="button" class="b b2" data-a="oblit">He oblidat la contrasenya</button></form></main>`;
+
+/* ---------- accions ---------- */
+const A={
+  toggle(b){const s=M.ses(b.id);if(s.reg)treu('reg-'+s.id);else{marca(s,'fet');avis('Feta. Si va ser diferent, obre la sessió.')}},
+  fet(b){marca(M.ses(b.id),'fet')},nofet(b){marca(M.ses(b.id),'no')},desfer(b){treu('reg-'+b.id)},
+  esforc(b){posa('reg-'+b.id,{...g('reg-'+b.id),x:+b.v})},
+  deixar(b){const s=M.ses(b.id);historial(`${s.n} de ${diaN(s.data)}: no es recupera`,'No feta','Deixada');avis('D’acord. No cal recuperar-la.');location.hash='avui'},
+  recol(b){const s=M.ses(b.id),x=U.recol[+b.i];aplica([x.ap],'Sessió no feta');if(!x.queda)treu('reg-'+s.id);historial(x.txt,`${s.n} de ${diaN(s.data)} no feta`,'Acceptada');avis('Canvi fet.');location.hash='avui'},
+  moure(b){const s=M.ses(b.id),x=U.llocs[+b.i];aplica([{id:s.id,set:{data:x.d}}],'Moguda per tu');if(x.extra)aplica([x.extra],'La tirada és dissabte');if(s.reg)treu('reg-'+s.id);historial(`${s.n} passa de ${diaN(s.data)} a ${diaN(x.d)}`,x.extra?x.avis:'','Proposat per tu');avis(`Mogut a ${diaN(x.d)}.`);location.hash='cal-'+s.w.id},
+  original(b){treu('can-'+b.id);avis('Has tornat a la sessió original.')},
+  sem(b){U.sem[b.k]=+b.v},
+  'sem-si'(){guardaSem();aplica(U.psem.o,'Semàfor '+U.psem.c);historial(U.psem.t,`Energia ${U.sem.e}, cames ${U.sem.c}, son ${U.sem.s}`,'Acceptada');U.sem=null;avis('Canvi fet.');location.hash='avui'},
+  'sem-no'(){guardaSem();historial('Es manté el pla: '+U.psem.t.charAt(0).toLowerCase()+U.psem.t.slice(1),'Semàfor '+U.psem.c,'Rebutjada');U.sem=null;location.hash='avui'},
+  'sem-ok'(){guardaSem();U.sem=null;location.hash='avui'},
+  dolor(b){const d=avui(),v=+b.v,a={...(g('sem-'+d)||{t:'sem'})};if(v)a.dolor=v;else delete a.dolor;posa('sem-'+d,a);const s=M.setDe(d)&&M.principal(d);if(v>=4&&s?.p&&!s.reg&&s.t!=='cursa'){aplica([{id:s.id,set:{out:1}}],'Dolor');historial(`${s.n}: es deixa per dolor`,'Dolor de 4 o més','Seguretat')}},
+  cls(b){posa('cls-'+b.id,{t:'cls',v:+b.v,real:1});avis('Guardat.')},'cls-no'(b){const c=g('cls-'+b.id);if(c?.no)treu('cls-'+b.id);else posa('cls-'+b.id,{t:'cls',no:1,real:1})},'cls-torna'(b){treu('cls-'+b.id)},
+  ext(b){U.ext[b.k]=b.k==='n'?b.v:+b.v},
+  'ext-ok'(b){const x={t:'ext',d:b.d,n:U.ext.n||'Una altra activitat',min:U.ext.min,rpe:U.ext.rpe};if(x.n==='Una altra')x.n='Una altra activitat';posa('ext-'+Date.now().toString(36),x);U.ext={};const o=M.setDe(b.d)?M.propExtra(x):[];if(o.length){U.pext={e:x,o};location.hash='extprop'}else{avis('Afegit.');location.hash=b.d===avui()?'avui':'dia-'+b.d}},
+  'ext-si'(){const x=U.pext;aplica(x.o,x.e.n);historial(x.o.map(y=>y.txt).join(' '),x.e.n+', '+durada(x.e.min),'Acceptada');U.pext=null;avis('Canvi fet.');location.hash='avui'},
+  'ext-no'(){const x=U.pext;historial('Es manté el pla','Proposta d’ajust per '+x.e.n.toLowerCase(),'Rebutjada');U.pext=null;location.hash='avui'},
+  'treu-ext'(b){treu(b.id);avis('Esborrat.')},
+  'prop-si'(b){const p=U.prop[+b.i];aplica(p.ap,p.t);posa('prp-'+p.k,{t:'prp',r:'si'});historial(p.h,p.t,'Acceptada');avis('Canvi fet.')},
+  'prop-no'(b){const p=U.prop[+b.i];posa('prp-'+p.k,{t:'prp',r:'no'});historial('Es manté el pla',p.t,'Rebutjada')},
+  totes(b){const p=M.pendents(b.id,b.id===dilluns(avui())?avui():suma(b.id,7));for(const s of p)marca(s,'fet');avis('Guardat.')},
+  'rvs-no'(b){posa('rvs-'+b.id,{t:'rvs'})},'sil-no'(){posa('prp-sil-'+dilluns(avui()),{t:'prp',r:'no'})},
+  'rev-no'(b){posa('rev-'+b.id,{t:'rev'});location.hash='avui'},
+  pausa(b){const o=M.pausa(+b.v);aplica(o,'Pausa');posa('prp-sil-'+dilluns(avui()),{t:'prp',r:'si'});historial(o.length?'Progressió refeta amb prudència':'El pla segueix igual',`Pausa de ${b.v==='3'?'3 setmanes o més':b.v==='1'?'1 setmana':b.v+' setmanes'}`,'Acceptada');avis(o.length?'He adaptat les properes setmanes.':'No cal canviar res.');location.hash='cal'},
+  'mes-hist'(){U.mesH=(U.mesH||80)+80},
+  surt(){nuvol.surt()},
+  oblit(){const c=$('#correu').value.trim(),x=$('#errada');if(!c){x.textContent='Escriu primer el teu correu.';return 1}nuvol.recupera(c).then(()=>x.textContent='Si el compte existeix, rebràs un correu per canviar-la.',()=>x.textContent='No s’ha pogut enviar. Torna-ho a provar.');return 1}
+};
+function guardaSem(){const d=avui(),a=g('sem-'+d)||{};posa('sem-'+d,{t:'sem',...(a.dolor?{dolor:a.dolor}:{}),e:U.sem.e,c:U.sem.c,s:U.sem.s})}
+const F={
+  entra(){const x=$('#errada');x.textContent='';nuvol.entra($('#correu').value.trim(),$('#clau').value).catch(r=>x.textContent=r.code==='auth/network-request-failed'?'No hi ha connexió.':r.code==='auth/too-many-requests'?'Massa intents. Espera uns minuts.':r.code==='auth/operation-not-allowed'?'Falta activar l’entrada amb correu a Firebase.':'El correu o la contrasenya no són correctes.');return 1},
+  temps(f){const p=$('#t1').value.trim().split(/[:.,h]/).map(Number),km=num($('#t2').value);let m=p.some(x=>!isFinite(x))||!p[0]&&p.length<2?null:p.length===3?p[0]*60+p[1]+p[2]/60:p.length===2?p[0]+p[1]/60:p[0];
+    if(!m||!km){avis('Revisa el temps i els quilòmetres.');return 1}if(m/km<2.5||m/km>20){avis('Aquest ritme no quadra. Escriu, per exemple, 36:30 o 1:22:10.');return 1}posa('reg-'+f.id,{...g('reg-'+f.id),temps:Math.round(m*60)/60,km});location.hash='ses-'+f.id},
+  pesos(f){const nous=[];for(const x of pla.pes[f.r]){const t=$('#p-'+x).value.trim();if(!t)continue;const k=num(t);if(k==null||k>400){avis('Revisa el pes de '+pla.ex[x].n+'.');return 1}if(k!==M.pes(x))nous.push([x,k])}for(const[x,k]of nous)pesNou(x,k);avis(nous.length?'Pesos guardats.':'Cap canvi.');location.hash=U.ve||'ent'},
+  rev(f){const s=[...document.querySelectorAll('input[name=rv]:checked')].map(i=>i.value);for(const x of s)pesNou(x,M.pujat(x));posa('rev-'+f.id,{t:'rev',s});if(s.length)historial('Puja el pes de '+s.map(x=>pla.ex[x].n.toLowerCase()).join(', '),'Dues sessions completes amb marge','Indicat per tu');avis(s.length?'Pesos actualitzats.':'Cap canvi.');location.hash='avui'}
+};
+function pesNou(x,k){const p=(g('pes-'+x)?.punts||[]).filter(y=>y.d!==avui());posa('pes-'+x,{t:'pes',punts:[...p,{d:avui(),kg:k}]})}
+
+/* ---------- pintar ---------- */
 function pinta(){
-  const cuaIds=new Set(cua.map(x=>x.id)),nuvol=docs.filter(d=>!cuaIds.has(d.id));
-  const ok={c1:nuvolActiu&&segur&&nuvol.some(d=>d.tipus==='fet'),c2:segur&&nuvol.some(d=>d.tipus==='fet'&&d.visita!==visita&&d.disp===disp),
-    c4:nuvolActiu&&segur&&new Set(nuvol.map(d=>d.disp)).size>1,c5:nuvol.some(d=>d.tipus==='inici')};
-  for(const k in ok)$(k).classList.toggle('si',!!ok[k]);
-  $('estat').textContent=avis||(cua.length?(cua.length===1?'1 marca pendent':cua.length+' marques pendents')+' d\'enviar. Es farà quan hi hagi connexió.':!segur?'Connectant amb el teu compte…':nuvol.length?(nuvolActiu?'Tot guardat al teu compte.':'Guardat només en aquest dispositiu. Falta connectar el teu compte.'):'A punt per començar.');
-  const tots=[...nuvol,...cua.map(x=>({...x,pend:1}))].filter(d=>d.tipus==='fet').sort((a,b)=>b.ts-a.ts).slice(0,6);
-  $('llista').replaceChildren(...(tots.length?tots:[null]).map(d=>{const li=document.createElement('li'),a=document.createElement('span'),e=document.createElement('em');
-    if(!d){e.textContent="Encara no n'hi ha cap.";li.append(e);return li}
-    a.textContent=hora(d.ts);e.textContent=String(d.disp)+(d.pend?' · pendent':'');li.append(a,e);return li}));
-}
-async function envia(){
-  if(enviant||!col||!cua.length||(nuvolActiu&&!navigator.onLine))return;enviant=true;
-  try{while(cua.length){const x=cua[0],{id,...cos}=x;
-    await Promise.race([col.doc(id).set(cos),new Promise((_,r)=>setTimeout(()=>r({code:'temps'}),12000))]);
-    cua=cua.filter(y=>y.id!==id);avis='';desa();pinta()}
-  }catch(e){if(cua[0])cua[0].offline=cua[0].offline||e?.code==='temps'||e?.code==='unavailable';desa();
-    if(['invalid-argument','permission-denied','resource-exhausted','unauthenticated'].includes(e?.code))avis='No s\'ha pogut guardar ('+e.code+'). Digues-m\'ho al xat.'}
-  enviant=false;pinta()}
-function marca(tipus){cua.push({id:rnd(),tipus,ts:Date.now(),disp,visita,offline:!navigator.onLine});desa();pinta();envia()}
-$('fet').onclick=()=>marca('fet');
-addEventListener('online',envia);document.addEventListener('visibilitychange',()=>document.hidden||envia());setInterval(envia,8000);
-function obre(c){
-  col=c;$('fet').disabled=false;
-  const lent=setTimeout(()=>{if(!segur&&navigator.onLine){avis='No arribo al teu compte. El que marquis queda guardat aquí i s\'enviarà després.';pinta()}},12000);
-  const tanca=col.onSnapshot(s=>{docs=s.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({id:d.id,...d.data()}));
-    if(!s.metadata.fromCache){segur=true;avis='';clearTimeout(lent)}pinta()},e=>{clearTimeout(lent);avis='S\'ha perdut la connexió amb les dades ('+e.code+').';pinta()});
-  if(icona&&!un('inici'))marca('inici');
-  envia();return()=>{clearTimeout(lent);tanca()}
-}
-// Aquesta marca s'envia un sol cop per instal·lació.
-function un(t){try{if(localStorage.getItem('nuvol-'+t))return true;localStorage.setItem('nuvol-'+t,'1')}catch{}return false}
-// Magatzem local mentre no hi ha compte connectat: mateixa forma que el del núvol.
-function local(){
-  const K='prova-dades';let m={};try{m=JSON.parse(localStorage.getItem(K))||{}}catch{}
-  let f=()=>{};const snap=()=>({docs:Object.entries(m).map(([id,v])=>({id,data:()=>v,metadata:{}})),metadata:{fromCache:false}});
-  return{doc:id=>({set:async v=>{m[id]=v;localStorage.setItem(K,JSON.stringify(m));f(snap())}}),onSnapshot:g=>{f=g;g(snap());return()=>{}}}
-}
+  let h;const r=location.hash.slice(1)||'avui';
+  if(!usuari)h=usuari===null?P.entra():'<p class="espera">Obrint el teu pla…</p>';
+  else if(!pla)h=carregat?P.carrega():`<p class="espera">${errada?e(errada):'Carregant les teves dades…'}</p>`;
+  else{M=motor(pla,docs,avui());const[k,...a]=r.split('-'),x=a.join('-');
+    const f={dia:()=>P.avui(/^\d{4}-\d\d-\d\d$/.test(x)?x:''),cls:()=>P.cls(x.slice(0,10),x.slice(11)),extra:()=>P.extra(x||avui())}[k];
+    try{h=f?f():P[k]&&k!=='entra'?P[k](k==='avui'?undefined:x):P.avui()}catch(y){console.error(y);h=`<main><h1>No s’ha pogut obrir</h1><p class="tx">Torna a Avui i prova-ho de nou.</p><a class="b b1" href="#avui">Avui</a></main>`}}
+  const igual=U.ruta===r&&app.querySelector('main'),y=igual?igual.scrollTop:0;
+  if(U.h!==h){U.h=h;const fo=igual&&document.activeElement?.dataset?.a?{...document.activeElement.dataset}:null;app.innerHTML=h;const m=app.querySelector('main');if(m)m.scrollTop=y;if(fo){const q=[...app.querySelectorAll(`[data-a="${fo.a}"]`)].find(z=>Object.entries(fo).every(([p,v])=>z.dataset[p]===v));q?.focus({preventScroll:true})}}
+  U.ruta=r}
+function suau(){if(app.contains(document.activeElement)&&/INPUT/.test(document.activeElement.tagName)){brut=true;return}brut=false;pinta()}
+addEventListener('hashchange',()=>{const r=location.hash.slice(1);if(/^pesos/.test(r)&&!/^pesos/.test(U.ruta))U.ve=U.ruta;if(!/^sem/.test(r))U.sem=null;if(/^extra/.test(r))U.ext={};if(/^entra/.test(r))location.hash='avui';pinta()});
+app.addEventListener('click',v=>{const b=v.target.closest('[data-a]');if(!b||b.disabled)return;const r=A[b.dataset.a]?.(b.dataset);if(r!==1)pinta()});
+app.addEventListener('submit',v=>{v.preventDefault();const f=v.target;document.activeElement?.blur?.();if(F[f.dataset.f]?.(f.dataset)!==1)pinta()});
+app.addEventListener('focusout',()=>setTimeout(()=>{if(brut)suau()},50));
+app.addEventListener('toggle',v=>{const k=v.target.dataset?.k;if(k)U.obert[k]=v.target.open},true);
+app.addEventListener('change',async v=>{if(v.target.id!=='fitxer')return;const f=v.target.files[0];if(!f)return;errada='';try{const t=await f.text(),p=JSON.parse(t);if(p.format!==1||!Array.isArray(p.set)||!p.ex||!p.repte)throw 0;await Promise.race([bd.posa('pla',{t:'pla',v:p.versio,json:t}),new Promise(r=>setTimeout(r,8000))]);docs.set('pla',{t:'pla',v:p.versio,json:t});llegeix();avis('Pla carregat.');location.hash='avui'}catch(x){errada=x?.code?'No s’ha pogut guardar ('+x.code+').':'Aquest fitxer no és el del pla. Tria «El-meu-pla-dades.json».'}pinta()});
+let json='';function llegeix(){const d=docs.get('pla');if(d?.json&&d.json!==json){json=d.json;pla=JSON.parse(json)}if(!d)pla=null,json=''}
+
+/* ---------- arrencada ---------- */
 pinta();
-if(!firebaseConfig)obre(local());
-else{
-  const {connecta}=await import('./nuvol.js'),n=connecta(firebaseConfig);let tanca=()=>{};
-  n.usuari(uid=>{tanca();tanca=()=>{};$('acces').hidden=!!uid;
-    if(uid)tanca=obre(n.dades(uid));else{col=null;docs=[];segur=false;$('fet').disabled=true;avis='Entra al teu compte per començar.';pinta()}});
-  const falla=e=>$('errada').textContent=e.code==='auth/network-request-failed'?'No hi ha connexió.':e.code==='auth/too-many-requests'?'Massa intents. Espera uns minuts.':'El correu o la contrasenya no són correctes.';
-  $('acces').onsubmit=e=>{e.preventDefault();$('errada').textContent='';avis='';n.entra($('correu').value.trim(),$('clau').value).then(()=>{$('clau').value=''},falla)};
-  $('oblit').onclick=()=>{const c=$('correu').value.trim();if(!c)return void($('errada').textContent='Escriu primer el teu correu.');
-    n.recupera(c).then(()=>$('errada').textContent='Si el compte existeix, rebràs un correu per canviar-la.',falla)};
-}
+const {connecta}=await import('./nuvol.js');nuvol=connecta(firebaseConfig);let tanca=()=>{},lent;
+nuvol.usuari(u=>{tanca();clearTimeout(lent);docs=new Map();pla=null;json='';carregat=false;errada='';usuari=u;if(u){bd=nuvol.dades(u.id);
+    lent=setTimeout(()=>{if(!carregat&&!pla){errada='No arribo a les teves dades. Comprova la connexió.';pinta()}},12000);
+    tanca=bd.escolta((ll,m)=>{docs=new Map(ll);cau=m.cau;llegeix();if(!m.cau||pla){carregat=true;errada='';clearTimeout(lent)}suau()},x=>{errada='No s’han pogut llegir les dades ('+x.code+').';pinta()})}
+  pinta()});
+let ahir=avui();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&avui()!==ahir){ahir=avui();U.sem=null;if(/^(avui|sem)?$/.test(location.hash.slice(1)))pinta()}});
 navigator.storage?.persist?.().catch(()=>{});
 if('serviceWorker' in navigator){
-  const tenia=!!navigator.serviceWorker.controller;let nova=false;
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(tenia)nova=true});
+  const tenia=!!navigator.serviceWorker.controller,ini=Date.now();let nova=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!tenia)return;if(Date.now()-ini<6000&&!/INPUT/.test(document.activeElement?.tagName||''))location.reload();else nova=true});
   navigator.serviceWorker.register('sw.js').then(r=>document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{});else if(nova)location.reload()})).catch(()=>{});
 }

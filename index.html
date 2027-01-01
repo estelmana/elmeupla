@@ -9,47 +9,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="El meu pla">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3F6F5">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E1714">
-<style>
-@font-face{font-family:'Instrument Sans';src:url(instrument-sans.woff2) format('woff2');font-weight:400 700;font-display:swap}
-:root{color-scheme:light dark;--bg:light-dark(#F3F6F5,#0E1714);--ink:light-dark(#13211C,#EAF2EE);--mut:light-dark(#51605A,#A3B5AD);--card:light-dark(#fff,#17231F);--line:light-dark(#DCE4E0,#2B3A34);--ok:light-dark(#0B5140,#6FD0AC)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Instrument Sans',system-ui,sans-serif}
-main{max-width:520px;margin:auto;padding:calc(28px + env(safe-area-inset-top)) 20px calc(48px + env(safe-area-inset-bottom));display:grid;gap:22px}
-h1{margin:0;font-size:32px;line-height:1.1;letter-spacing:-.6px}h2{margin:0 0 6px;font-size:18px}p{margin:0}
-.mut{color:var(--mut);font-size:15px;font-style:normal}
-button{font:600 16px 'Instrument Sans',system-ui,sans-serif;min-height:48px;border-radius:10px;cursor:pointer;touch-action:manipulation}
-button:focus-visible{outline:3px solid #1E9E6A;outline-offset:2px}button:disabled{opacity:.55}
-.hero{background:#0B5140;color:#fff;border-radius:16px;padding:20px;display:grid;gap:16px}
-.hero h2{font-size:26px;margin:0;line-height:1.15}.hero p{color:#D2E6DE}
-#fet{background:#fff;color:#0B5140;border:0;width:100%}
-ul{list-style:none;margin:0;padding:0}li{border-top:1px solid var(--line);padding:13px 0;display:flex;gap:12px;align-items:flex-start}
-li b{display:block;font-weight:600}li span{flex:1}
-.tic{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--mut);display:grid;place-items:center}
-.tic svg{display:none}.si .tic{background:var(--ok);border-color:var(--ok);color:var(--card)}.si .tic svg{display:block}
-.sec{background:var(--card);color:var(--ink);border:1px solid var(--mut);padding:0 16px}
-.si .sec{display:none}
-.reg li{justify-content:space-between}.reg em{font-style:normal;color:var(--mut);font-size:15px}
-[hidden]{display:none!important}
-#acces{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;display:grid;gap:14px}
-label{display:grid;gap:6px;font-weight:600;font-size:15px}input{font:16px 'Instrument Sans',system-ui,sans-serif;min-height:48px;width:100%;padding:0 12px;border:1px solid var(--mut);border-radius:10px;background:var(--bg);color:var(--ink)}
-#entra{background:#0B5140;color:#fff;border:0}#oblit{background:none;border:0;color:var(--ok)}
-</style></head><body><main>
-<header><h1>Prova de l'app</h1><p class="mut">No és l'app definitiva. Només comprova que les dades es guarden bé.</p></header>
-<form id="acces" hidden><h2>Entra al teu compte</h2>
-<label>Correu<input id="correu" type="email" autocomplete="username" required></label>
-<label>Contrasenya<input id="clau" type="password" autocomplete="current-password" required></label>
-<p id="errada" class="mut" role="alert"></p><button id="entra">Entrar</button><button id="oblit" type="button">He oblidat la contrasenya</button></form>
-<section class="hero"><div><h2>Sessió de prova</h2><p id="estat" role="status">Connectant amb el teu compte…</p></div>
-<button id="fet" disabled>Entrenament fet</button></section>
-<section><h2>Comprovacions</h2><ul id="chk">
-<li id="c1"><i class="tic"></i><span><b>Es guarda al núvol</b><em class="mut">Toca «Entrenament fet».</em></span></li>
-<li id="c2"><i class="tic"></i><span><b>Es recupera en tornar a obrir</b><em class="mut">Tanca aquesta pàgina i obre-la de nou.</em></span></li>
-<li id="c4"><i class="tic"></i><span><b>Es veu des d'un altre dispositiu</b><em class="mut">Obre la mateixa pàgina a l'ordinador i toca-hi el botó.</em></span></li>
-<li id="c5"><i class="tic"></i><span><b>S'obre des de la pantalla d'inici</b><em class="mut">Obre-la des de la icona.</em></span></li>
-</ul></section>
-<section class="reg"><h2>Últimes marques</h2><ul id="llista"><li><em>Encara no n'hi ha cap.</em></li></ul></section>
-</main>
-<script type="module" src="app.js"></script></body></html>
+<meta name="theme-color" content="#F3F6F5">
+<link rel="stylesheet" href="estil.css">
+</head><body>
+<div id="app"><p class="espera">Obrint el teu pla…</p></div>
+<div id="avis" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body></html>

@@ -1,0 +1,31 @@
+import {motor,suma,color} from '../regles.js';import fs from 'fs';import assert from 'assert';
+const pla=JSON.parse(fs.readFileSync('../El-meu-pla-dades.json'));let k=0;const T=(n,f)=>{f();k++};
+const mk=(d,o={})=>{const m=new Map(Object.entries(o));return[motor(pla,m,d),m]};
+const ap=(m,ll)=>{for(const o of ll){if(o.cls)m.set('cls-'+o.cls,{t:'cls',v:o.v});else m.set('can-'+o.id,{...(m.get('can-'+o.id)||{}),t:'can',...o.set})}};
+T('semàfor',()=>{assert.equal(color({e:4,c:4,s:3}),'verd');assert.equal(color({e:5,c:5,s:1}),'groc');assert.equal(color({e:3,c:3,s:2}),'groc');assert.equal(color({e:3,c:2,s:2}),'vermell');assert.equal(color({e:5,c:1,s:1}),'vermell')});
+T('seguir el pla no avisa',()=>{for(const w of pla.set){const[M]=mk(w.id);const c=M.carrega(w.id);assert.equal(c.exc,0);}});
+T('exemples de la spec S3',()=>{let[M]=mk('2027-01-20',{'ext-a':{t:'ext',d:'2027-01-20',min:60,rpe:3,n:'Pilates'}});let c=M.carrega('2027-01-18');assert.equal(Math.round(c.exc*100),10);assert(!M.propostes().some(p=>/car/.test(p.k)));
+ [M]=mk('2027-01-20',{'ext-a':{t:'ext',d:'2027-01-20',min:90,rpe:7,n:'Pàdel'}});c=M.carrega('2027-01-18');assert.equal(Math.round(c.exc*100),34);assert(M.propostes()[0].k.startsWith('car30'))});
+T('fartlek groc i vermell',()=>{const[M,m]=mk('2027-01-19');let p=M.propSemafor('2027-01-19',{e:3,c:3,s:3});assert.equal(p.c,'groc');ap(m,p.o);let s=M.ses('2027-01-18-running');assert.equal(s.km,6);assert(!s.q);assert.equal(M.cls('2027-01-19').find(c=>c.k==='c').v,2);assert(M.carrega('2027-01-18').exc<0);
+ p=M.propSemafor('2027-01-19',{e:1,c:1,s:3});assert(p.o.some(o=>o.set?.out))});
+T('dijous cames',()=>{const[M]=mk('2027-01-21');let p=M.propSemafor('2027-01-21',{e:4,c:2,s:5});assert.equal(p.c,'verd');assert.equal(p.o[0].set.v,'curta');p=M.propSemafor('2027-01-21',{e:5,c:1,s:5});assert.equal(p.o[0].set.v,'recuperacio');p=M.propSemafor('2027-01-21',{e:3,c:3,s:3});assert(!p.o.some(o=>o.set));
+ const[N]=mk('2027-01-28');assert.equal(N.propSemafor('2027-01-28',{e:4,c:2,s:5}).o[0].set.v,'lleugera')});
+T('tirada groc',()=>{const[M]=mk('2027-01-24');const k=M.propSemafor('2027-01-24',{e:3,c:3,s:3}).o[0].set.km;assert(k>=14*.7&&k<=14*.8)});
+T('cursa',()=>{const[M]=mk('2027-02-28');assert.equal(M.propSemafor('2027-02-28',{e:1,c:1,s:1}).o.length,0)});
+T('alternatives',()=>{for(const[d,id,km]of[['2027-01-12','2027-01-11-tirada',12],['2027-01-20','2027-01-18-tirada',13],['2027-02-03','2027-02-01-tirada',14],['2027-02-10','2027-02-08-tirada',15]]){const pr={'2027-01-12':'2027-01-04','2027-01-20':'2027-01-11','2027-02-03':'2027-01-18','2027-02-10':'2027-02-01'}[d];
+  let[M]=mk(d,{['reg-'+pr+'-tirada']:{t:'reg',e:'no'}});const p=M.propostes().find(p=>p.k==='alt-'+id);assert.equal(p.ap[0].set.km,km);[M]=mk(d,{['reg-'+pr+'-tirada']:{t:'reg',e:'fet'}});assert(!M.propostes().some(p=>p.k==='alt-'+id))}
+ const[M]=mk('2027-02-10',{'reg-2027-02-01-tirada':{t:'reg',e:'fet',x:1}});assert(M.propostes().some(p=>p.k.startsWith('alt')))});
+T('recol·locar',()=>{const[M]=mk('2027-01-18');assert.equal(M.recol(M.ses('2027-01-18-upper'))[0].ap.set.data,'2027-01-22');const r=M.recol(M.ses('2027-01-18-running'))[0].ap.set;assert(!r.q&&r.data==='2027-01-22');assert.equal(M.recol(M.ses('2027-01-18-lower'))[0].ap.set.v,'curta');
+ const[N,m]=mk('2027-01-18');ap(m,[{id:'2027-01-18-tirada',set:{data:'2027-01-23'}}]);assert.equal(N.recol(N.ses('2027-01-18-lower')).length,0);
+ const[Q]=mk('2027-02-21');assert.equal(Q.recol(Q.ses('2027-02-15-tirada')).length,0);const[R]=mk('2027-02-22');assert.equal(R.recol(R.ses('2027-02-22-lower')).length,0)});
+T('moure tirada a dissabte',()=>{const[M]=mk('2027-01-18');const l=M.llocs(M.ses('2027-01-18-tirada')),x=l.find(x=>x.d==='2027-01-23');assert(!x.no);assert.equal(x.extra.set.v,'curta');assert(l.find(x=>x.d==='2027-01-20').no);assert(M.llocs(M.ses('2027-01-18-lower')).find(x=>x.d==='2027-01-23').no)});
+T('extra',()=>{const[M]=mk('2027-01-18');const X=(d,min,rpe,n)=>M.propExtra({t:'ext',d,min,rpe,n});assert.equal(X('2027-01-18',50,3,'Pilates').length,0);let o=X('2027-01-18',75,4,'Bicicleta');assert(o.some(x=>x.cls)&&o.some(x=>x.set?.km===6),JSON.stringify(o));
+ const[N]=mk('2027-01-23');o=N.propExtra({t:'ext',d:'2027-01-23',min:240,rpe:5,n:'Excursió'});assert(o.some(x=>x.set?.out));const[P]=mk('2027-02-13');o=P.propExtra({t:'ext',d:'2027-02-13',min:240,rpe:5,n:'Excursió'});assert.equal(o.find(x=>x.set).set.km,11.5)});
+T('descàrrega',()=>{const d={};for(const x of['2027-01-18','2027-01-19'])d['sem-'+x]={t:'sem',e:1,c:1,s:1};const[M,m]=mk('2027-01-19',d);const p=M.propostes().find(p=>p.k.startsWith('des'));ap(m,p.ap);assert.equal(M.ses('2027-01-18-lower').v,'curta');assert(M.ses('2027-01-18-tirada').km<14)});
+T('pesos',()=>{const b={'pes-U1':{t:'pes',punts:[{kg:30}]},'pes-U2':{t:'pes',punts:[{kg:10}]},'pes-U4':{t:'pes',punts:[{kg:8}]}};let[M]=mk('2027-01-18',b);assert.equal(M.revisio(),null);[M]=mk('2027-01-18',{...b,'reg-2027-01-04-upper':{t:'reg',e:'fet'},'reg-2027-01-11-upper':{t:'reg',e:'fet'}});assert.equal(M.revisio().ll.length,3);assert.equal(M.pujat('U1'),32.5);assert.equal(M.pujat('U2'),12);assert.equal(M.pujat('U4'),9);
+ // mai abans de dues setmanes
+ for(const r of['upper','lower']){const l=Object.keys(pla.rev).filter(x=>x.endsWith(r)).sort();for(let i=1;i<l.length;i++)assert((new Date(l[i].slice(0,10))-new Date(l[i-1].slice(0,10)))/864e5>=14)}for(const[i,a]of Object.entries(pla.rev))for(const x of[i,...a])assert(M.ses(x),x)});
+T('pausa',()=>{const[M,m]=mk('2027-01-26',{'reg-2027-01-04-tirada':{t:'reg',e:'fet'}});ap(m,M.pausa(2));const v=['2027-01-25','2027-02-01','2027-02-08','2027-02-15'].map(w=>M.ses(w+'-tirada').km);let b=12;for(const x of v){assert(x<=b*1.1+.01||x===11,v);b=Math.max(b,x)}console.log('tirades després de pausa',v)});
+T('límit del 10 %',()=>{let b=11;for(const t of['01-04','01-11','01-18','01-25','02-01','02-08','02-15']){const km=mk('2027-01-01')[0].ses('2027-'+t+'-tirada').km;assert(km<=b*1.1+.01,t);b=Math.max(b,km)}});
+T('dates i hores',()=>{const[M]=mk('2027-01-01');assert.equal(M.ses('2027-02-22-cursa').data,'2027-02-28');assert.equal(M.diesCursa(),58);assert.equal(M.cls('2027-01-06')[0].h,'07:00');assert.equal(suma('2027-03-27',2),'2027-03-29')});
+console.log(k,'proves superades');
