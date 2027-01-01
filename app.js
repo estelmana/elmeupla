@@ -11,7 +11,7 @@ const hora=t=>new Date(t).toLocaleString('ca-ES',{day:'numeric',month:'short',ho
 function pinta(){
   const cuaIds=new Set(cua.map(x=>x.id)),nuvol=docs.filter(d=>!cuaIds.has(d.id));
   const ok={c1:nuvolActiu&&segur&&nuvol.some(d=>d.tipus==='fet'),c2:segur&&nuvol.some(d=>d.tipus==='fet'&&d.visita!==visita&&d.disp===disp),
-    c3:segur&&nuvol.some(d=>d.tipus==='fet'&&d.offline),c4:nuvolActiu&&segur&&new Set(nuvol.map(d=>d.disp)).size>1,c5:nuvol.some(d=>d.tipus==='inici'),c6:nuvol.some(d=>d.tipus==='arrencada')};
+    c4:nuvolActiu&&segur&&new Set(nuvol.map(d=>d.disp)).size>1,c5:nuvol.some(d=>d.tipus==='inici')};
   for(const k in ok)$(k).classList.toggle('si',!!ok[k]);
   $('estat').textContent=avis||(cua.length?(cua.length===1?'1 marca pendent':cua.length+' marques pendents')+' d\'enviar. Es farà quan hi hagi connexió.':!segur?'Connectant amb el teu compte…':nuvol.length?(nuvolActiu?'Tot guardat al teu compte.':'Guardat només en aquest dispositiu. Falta connectar el teu compte.'):'A punt per començar.');
   const tots=[...nuvol,...cua.map(x=>({...x,pend:1}))].filter(d=>d.tipus==='fet').sort((a,b)=>b.ts-a.ts).slice(0,6);
@@ -36,11 +36,10 @@ function obre(c){
   const tanca=col.onSnapshot(s=>{docs=s.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>({id:d.id,...d.data()}));
     if(!s.metadata.fromCache){segur=true;avis='';clearTimeout(lent)}pinta()},e=>{clearTimeout(lent);avis='S\'ha perdut la connexió amb les dades ('+e.code+').';pinta()});
   if(icona&&!un('inici'))marca('inici');
-  if(icona&&!navigator.onLine&&!un('arrencada'))marca('arrencada');
   envia();return()=>{clearTimeout(lent);tanca()}
 }
-// Aquestes dues marques s'envien un sol cop per instal·lació.
-function un(t){try{if(localStorage.getItem('fet-'+t))return true;localStorage.setItem('fet-'+t,'1')}catch{}return false}
+// Aquesta marca s'envia un sol cop per instal·lació.
+function un(t){try{if(localStorage.getItem('nuvol-'+t))return true;localStorage.setItem('nuvol-'+t,'1')}catch{}return false}
 // Magatzem local mentre no hi ha compte connectat: mateixa forma que el del núvol.
 function local(){
   const K='prova-dades';let m={};try{m=JSON.parse(localStorage.getItem(K))||{}}catch{}
